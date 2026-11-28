@@ -1,0 +1,138 @@
+{
+  "name": "Kilima Coffee - seed sales data",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        100
+      ],
+      "id": "57f29eaf-964b-4639-9a8b-2e4cd296295e",
+      "name": "Run once"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Demo customers: a mix of wholesale cafes and retail buyers across four regions.\nconst customers = [\n  ['C101', 'Moshi Brew Cafe', 'Tanzania', 'wholesale'],\n  ['C102', 'Amina Hassan', 'Tanzania', 'retail'],\n  ['C103', 'Fatma Said', 'Tanzania', 'retail'],\n  ['C104', 'Zanzibar Sunrise Hotel', 'Tanzania', 'wholesale'],\n  ['C105', 'Nairobi Roast House', 'Kenya', 'wholesale'],\n  ['C106', 'James Okoro', 'Kenya', 'retail'],\n  ['C107', 'Grace Wanjiru', 'Kenya', 'retail'],\n  ['C108', 'Lisbon Corner Cafe', 'Europe', 'wholesale'],\n  ['C109', 'Laura Mendes', 'Europe', 'retail'],\n  ['C110', 'Tom Becker', 'Europe', 'retail'],\n  ['C111', 'David Kim', 'North America', 'retail'],\n  ['C112', 'Portland Bean Co-op', 'North America', 'wholesale'],\n];\nreturn customers.map(([customer_id, name, region, segment]) => ({ json: { customer_id, name, region, segment } }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "id": "db3feee2-9044-4205-a112-7825c88770b4",
+      "name": "Customer rows"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generates 14 days of orders ending yesterday, so the weekly report always has fresh data.\n// Fixed random seed: the same run date always gives the same numbers.\nfunction rng(seed) {\n  return () => {\n    seed = (seed + 0x6d2b79f5) | 0;\n    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);\n    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;\n    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n  };\n}\nconst rand = rng(42);\nconst pick = (arr) => arr[Math.floor(rand() * arr.length)];\n\nconst customers = [\n  ['C101', 'Tanzania', 'wholesale'], ['C102', 'Tanzania', 'retail'], ['C103', 'Tanzania', 'retail'],\n  ['C104', 'Tanzania', 'wholesale'], ['C105', 'Kenya', 'wholesale'], ['C106', 'Kenya', 'retail'],\n  ['C107', 'Kenya', 'retail'], ['C108', 'Europe', 'wholesale'], ['C109', 'Europe', 'retail'],\n  ['C110', 'Europe', 'retail'], ['C111', 'North America', 'retail'], ['C112', 'North America', 'wholesale'],\n];\nconst retail = [\n  ['Kilimanjaro Peaberry 500g', 18.0], ['Arusha Espresso Blend 1kg', 28.5], ['Mbeya Dark Roast 250g', 9.0],\n  ['Pour-over starter kit', 64.0], ['Holiday gift box', 45.0],\n];\nconst wholesale = [['Green beans 5kg', 55.0], ['Arusha Espresso Blend 1kg', 28.5], ['Kilimanjaro Peaberry 500g', 18.0]];\n\nconst today = new Date();\ntoday.setUTCHours(0, 0, 0, 0);\nconst rows = [];\nlet orderNo = 2001;\n\nfor (let daysAgo = 14; daysAgo >= 1; daysAgo--) {\n  const date = new Date(today.getTime() - daysAgo * 86400000).toISOString().slice(0, 10);\n  const thisWeek = daysAgo <= 7;\n  // Europe goes quiet this week so the report has a drop to flag.\n  const weights = customers.map(([, region]) => (region === 'Europe' ? (thisWeek ? 0.35 : 1.4) : 1));\n  const total = weights.reduce((a, b) => a + b, 0);\n  const ordersToday = 3 + Math.floor(rand() * 4) + (thisWeek ? 1 : 0);\n\n  for (let i = 0; i < ordersToday; i++) {\n    let r = rand() * total, c = 0;\n    while ((r -= weights[c]) > 0) c++;\n    const [customer_id, , segment] = customers[c];\n    const lineCount = rand() < 0.35 ? 2 : 1;\n    for (let l = 0; l < lineCount; l++) {\n      const [product, unit_price_usd] = pick(segment === 'wholesale' ? wholesale : retail);\n      const quantity = segment === 'wholesale' ? 2 + Math.floor(rand() * 5) : 1 + Math.floor(rand() * 2);\n      rows.push({ json: { order_id: `KC-${orderNo}`, order_date: date, customer_id, product, quantity, unit_price_usd } });\n    }\n    orderNo++;\n  }\n}\nreturn rows;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        200
+      ],
+      "id": "d639c2f3-3d78-45d8-ba99-f647254581ef",
+      "name": "Order rows (last 14 days)"
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "sales_customers"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        0
+      ],
+      "id": "00e72624-9c98-47c3-b2b9-26e8b90fdd22",
+      "name": "Insert customers"
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "sales_orders"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        200
+      ],
+      "id": "da6a48f8-7b1c-45a3-a285-093eb7f1f473",
+      "name": "Insert order lines"
+    }
+  ],
+  "connections": {
+    "Run once": {
+      "main": [
+        [
+          {
+            "node": "Customer rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Order rows (last 14 days)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer rows": {
+      "main": [
+        [
+          {
+            "node": "Insert customers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Order rows (last 14 days)": {
+      "main": [
+        [
+          {
+            "node": "Insert order lines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

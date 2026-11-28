@@ -1,0 +1,529 @@
+{
+  "name": "Kilima Coffee - weekly sales report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "441fe554-18b2-4d36-8e9b-f2195738aed0",
+      "name": "Every Monday 8am"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "id": "ac90d097-75bb-4f72-bc39-147c0dfbbb59",
+      "name": "Run now"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "dd810ddf-1545-4e1a-990a-96e94ba853da",
+              "name": "shop_name",
+              "value": "Kilima Coffee",
+              "type": "string"
+            },
+            {
+              "id": "423249de-a313-443c-91e4-1a45ee75682d",
+              "name": "slack_channel_id",
+              "value": "C0123456789",
+              "type": "string"
+            },
+            {
+              "id": "28fd35a3-9169-4ab9-9524-e2e6eefd53fd",
+              "name": "alert_drop_pct",
+              "value": 20,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        100
+      ],
+      "id": "c5194c38-09bd-42f4-b818-783b9d9b89c8",
+      "name": "Config",
+      "notes": "Replace with your channel ID (right-click channel > View details, bottom of the About tab)",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "sales_orders"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        0
+      ],
+      "id": "a281a116-178b-46ec-813a-1ebee2b81265",
+      "name": "Get order lines"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "sales_customers"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        200
+      ],
+      "id": "560562da-203d-46d8-b03e-77774bdb751c",
+      "name": "Get customers"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "advanced": true,
+        "mergeByFields": {
+          "values": [
+            {
+              "field1": "customer_id",
+              "field2": "customer_id"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        720,
+        100
+      ],
+      "id": "b6a9cf63-bb03-4516-9cda-729ccae70be2",
+      "name": "Join customer details"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9a77c5fc-af39-45bc-800e-0d79137cfac0",
+              "name": "line_total",
+              "value": "={{ Math.round($json.quantity * $json.unit_price_usd * 100) / 100 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        960,
+        100
+      ],
+      "id": "26beb703-d9c0-4025-b2fd-9808321aba98",
+      "name": "Add line total"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turns order lines into this week's numbers vs last week, plus a Slack Block Kit message.\n// \"This week\" = the 7 full days before today (UTC). The report runs Monday morning.\nconst cfg = $('Config').first().json;\nconst lines = $input.all().map((i) => i.json);\n\nconst DAY = 86400000;\nconst today = new Date();\ntoday.setUTCHours(0, 0, 0, 0);\nconst iso = (d) => d.toISOString().slice(0, 10);\nconst thisStart = iso(new Date(today.getTime() - 7 * DAY));\nconst prevStart = iso(new Date(today.getTime() - 14 * DAY));\nconst end = iso(today);\n\nconst thisWeek = lines.filter((l) => l.order_date >= thisStart && l.order_date < end);\nconst prevWeek = lines.filter((l) => l.order_date >= prevStart && l.order_date < thisStart);\n\nconst sum = (ls, f) => ls.reduce((a, l) => a + Number(f(l) || 0), 0);\nconst stats = (ls) => {\n  const revenue = sum(ls, (l) => l.line_total);\n  const orders = new Set(ls.map((l) => l.order_id)).size;\n  return { revenue, orders, units: sum(ls, (l) => l.quantity), aov: orders ? revenue / orders : 0 };\n};\nconst groupRevenue = (ls, key) => {\n  const out = {};\n  for (const l of ls) out[l[key]] = (out[l[key]] || 0) + Number(l.line_total);\n  return out;\n};\nconst pct = (a, b) => (b ? ((a - b) / b) * 100 : null);\nconst money = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\nconst change = (p) => (p === null ? 'new' : p >= 0 ? `\u25b2 ${p.toFixed(0)}%` : `\u25bc ${Math.abs(p).toFixed(0)}%`);\nconst shortDate = (s) => new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });\n\nconst now = stats(thisWeek);\nconst before = stats(prevWeek);\n\nconst regionNow = groupRevenue(thisWeek, 'region');\nconst regionBefore = groupRevenue(prevWeek, 'region');\nconst regions = [...new Set([...Object.keys(regionNow), ...Object.keys(regionBefore)])]\n  .map((r) => ({ region: r, revenue: regionNow[r] || 0, change: pct(regionNow[r] || 0, regionBefore[r] || 0) }))\n  .sort((a, b) => b.revenue - a.revenue);\n\nconst productRevenue = groupRevenue(thisWeek, 'product');\nconst productUnits = {};\nfor (const l of thisWeek) productUnits[l.product] = (productUnits[l.product] || 0) + Number(l.quantity);\nconst topProducts = Object.entries(productRevenue).sort((a, b) => b[1] - a[1]).slice(0, 3);\n\nconst customerRevenue = {};\nfor (const l of thisWeek) customerRevenue[l.name] = (customerRevenue[l.name] || 0) + Number(l.line_total);\nconst [topCustomer, topCustomerRevenue] = Object.entries(customerRevenue).sort((a, b) => b[1] - a[1])[0] || ['none', 0];\nconst wholesaleShare = now.revenue ? (sum(thisWeek.filter((l) => l.segment === 'wholesale'), (l) => l.line_total) / now.revenue) * 100 : 0;\n\nconst threshold = Number(cfg.alert_drop_pct);\nconst alerts = [];\nconst revenueChange = pct(now.revenue, before.revenue);\nif (revenueChange !== null && revenueChange <= -threshold) alerts.push(`Total revenue is down ${Math.abs(revenueChange).toFixed(0)}% on last week.`);\nfor (const r of regions) {\n  if (r.change !== null && r.change <= -threshold) alerts.push(`${r.region} revenue is down ${Math.abs(r.change).toFixed(0)}% (${money(r.revenue)} this week).`);\n}\n\nconst period = `${shortDate(thisStart)} to ${shortDate(iso(new Date(today.getTime() - DAY)))}`;\nconst blocks = [\n  { type: 'header', text: { type: 'plain_text', text: `${cfg.shop_name} weekly sales` } },\n  { type: 'context', elements: [{ type: 'mrkdwn', text: `${period}, compared with the week before` }] },\n  {\n    type: 'section',\n    fields: [\n      { type: 'mrkdwn', text: `*Revenue*\\n${money(now.revenue)}  ${change(revenueChange)}` },\n      { type: 'mrkdwn', text: `*Orders*\\n${now.orders}  ${change(pct(now.orders, before.orders))}` },\n      { type: 'mrkdwn', text: `*Average order*\\n${money(now.aov)}  ${change(pct(now.aov, before.aov))}` },\n      { type: 'mrkdwn', text: `*Wholesale share*\\n${wholesaleShare.toFixed(0)}% of revenue` },\n    ],\n  },\n  { type: 'divider' },\n  { type: 'section', text: { type: 'mrkdwn', text: '*By region*\\n' + regions.map((r) => `\u2022 ${r.region}: ${money(r.revenue)}  ${change(r.change)}`).join('\\n') } },\n  {\n    type: 'section',\n    text: { type: 'mrkdwn', text: '*Top products*\\n' + topProducts.map(([p, rev], i) => `${i + 1}. ${p}: ${money(rev)} (${productUnits[p]} units)`).join('\\n') },\n  },\n  { type: 'section', text: { type: 'mrkdwn', text: `*Biggest customer*\\n${topCustomer}: ${money(topCustomerRevenue)}` } },\n];\nif (alerts.length) {\n  blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `:warning: *Worth a look*\\n` + alerts.map((a) => `\u2022 ${a}`).join('\\n') } });\n}\nblocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: `Order lines for the week are in the CSV below. Alerts fire at a ${threshold}% drop.` }] });\n\nconst text = `${cfg.shop_name} weekly sales ${period}: ${money(now.revenue)} (${change(revenueChange)}), ${now.orders} orders.` + (alerts.length ? ` ${alerts.length} alert(s).` : '');\n\nreturn [{\n  json: {\n    text,\n    blocks: JSON.stringify({ blocks }),\n    period,\n    week_start: thisStart,\n    revenue: Number(now.revenue.toFixed(2)),\n    revenue_change_pct: revenueChange === null ? null : Number(revenueChange.toFixed(1)),\n    orders: now.orders,\n    alerts,\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ],
+      "id": "f79ab134-c8f4-473f-b3a0-75b7c79d7c1e",
+      "name": "Weekly numbers"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $('Config').first().json.slack_channel_id }}",
+          "mode": "id"
+        },
+        "messageType": "block",
+        "blocksUi": "={{ $json.blocks }}",
+        "text": "={{ $json.text }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        0
+      ],
+      "id": "9ac1f454-baba-4972-b33f-0a8b189d01a5",
+      "name": "Post summary to Slack"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b9d80fe3-70a0-468a-b0aa-b06c5eef9c55",
+              "leftValue": "={{ $json.order_date >= $now.toUTC().startOf('day').minus({ days: 7 }).toFormat('yyyy-MM-dd') && $json.order_date < $now.toUTC().startOf('day').toFormat('yyyy-MM-dd') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        200
+      ],
+      "id": "3bd69adf-3320-4f37-9085-7281fa6fbc45",
+      "name": "This week only"
+    },
+    {
+      "parameters": {
+        "sortFieldsUi": {
+          "sortField": [
+            {
+              "fieldName": "order_date"
+            },
+            {
+              "fieldName": "order_id"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.sort",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        200
+      ],
+      "id": "63b72d9c-55c4-4512-a028-305e1ec15d64",
+      "name": "Sort by date"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d7d10e7d-4727-4d59-b2e9-4642eaa7a3d4",
+              "name": "order_date",
+              "value": "={{ $json.order_date }}",
+              "type": "string"
+            },
+            {
+              "id": "c2173da5-dbe9-4501-8b0f-a7e3f2f775c3",
+              "name": "order_id",
+              "value": "={{ $json.order_id }}",
+              "type": "string"
+            },
+            {
+              "id": "a0d290b8-37b6-4933-a7d7-552ac9ae5222",
+              "name": "name",
+              "value": "={{ $json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "79dab029-c17b-4301-9860-00ae1b8a0783",
+              "name": "region",
+              "value": "={{ $json.region }}",
+              "type": "string"
+            },
+            {
+              "id": "3e6588b9-acc3-4dde-a282-bc723f429b26",
+              "name": "segment",
+              "value": "={{ $json.segment }}",
+              "type": "string"
+            },
+            {
+              "id": "4ca94030-06fd-441b-8074-5b4d04714958",
+              "name": "product",
+              "value": "={{ $json.product }}",
+              "type": "string"
+            },
+            {
+              "id": "14fc52f4-97eb-4040-861f-09c7fbba1ea1",
+              "name": "quantity",
+              "value": "={{ $json.quantity }}",
+              "type": "number"
+            },
+            {
+              "id": "950df657-4bad-4975-b01f-c7272a1c3672",
+              "name": "unit_price_usd",
+              "value": "={{ $json.unit_price_usd }}",
+              "type": "number"
+            },
+            {
+              "id": "63514127-e984-44b9-9f90-da5dea32f4fe",
+              "name": "line_total",
+              "value": "={{ $json.line_total }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1680,
+        200
+      ],
+      "id": "e5e31f68-589b-401b-8ebd-3708792cbd11",
+      "name": "Keep report columns"
+    },
+    {
+      "parameters": {
+        "options": {
+          "fileName": "=kilima-sales-{{ $now.toUTC().minus({ days: 7 }).toFormat('yyyy-MM-dd') }}.csv"
+        }
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        200
+      ],
+      "id": "24891a97-0b43-4d10-802a-fa7df507802f",
+      "name": "Make CSV"
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "options": {
+          "channelId": "={{ $('Config').first().json.slack_channel_id }}",
+          "fileName": "={{ $binary.data.fileName }}",
+          "initialComment": "Order lines for the week",
+          "title": "Weekly order lines"
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        2160,
+        200
+      ],
+      "id": "c615ceec-dd79-43e1-84dd-fee2d91c4903",
+      "name": "Upload CSV to Slack"
+    },
+    {
+      "parameters": {
+        "content": "## Kilima Coffee weekly sales report\nEvery Monday: pull last 14 days of orders, join customers, compare this week with last week, post a summary to Slack and attach the week's order lines as CSV.\n\nSetup: pick the two data tables, add Slack credentials, put your channel ID in **Config**, and set the error workflow in Settings.\n\nAlerts fire when total or regional revenue drops by **alert_drop_pct** or more.",
+        "height": 280,
+        "width": 520,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -360
+      ],
+      "id": "abdd4943-ab76-40cb-b9fd-493c056eeef8",
+      "name": "Sticky Note"
+    }
+  ],
+  "connections": {
+    "Every Monday 8am": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Get order lines",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get customers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get order lines": {
+      "main": [
+        [
+          {
+            "node": "Join customer details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get customers": {
+      "main": [
+        [
+          {
+            "node": "Join customer details",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Join customer details": {
+      "main": [
+        [
+          {
+            "node": "Add line total",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add line total": {
+      "main": [
+        [
+          {
+            "node": "Weekly numbers",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "This week only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly numbers": {
+      "main": [
+        [
+          {
+            "node": "Post summary to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "This week only": {
+      "main": [
+        [
+          {
+            "node": "Sort by date",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sort by date": {
+      "main": [
+        [
+          {
+            "node": "Keep report columns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep report columns": {
+      "main": [
+        [
+          {
+            "node": "Make CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make CSV": {
+      "main": [
+        [
+          {
+            "node": "Upload CSV to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

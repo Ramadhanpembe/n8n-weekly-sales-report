@@ -1,0 +1,59 @@
+{
+  "name": "Report failures to Slack",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "9e0bb2b6-e744-4739-abb3-a7d1cdd9bd0c",
+      "name": "When a workflow fails"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0123456789",
+          "mode": "id"
+        },
+        "text": "=:rotating_light: *{{ $json.workflow.name }}* failed\nNode: `{{ $json.execution.lastNodeExecuted || 'trigger' }}`\nError: {{ $json.execution.error.message }}\n{{ $json.execution.url ? '<' + $json.execution.url + '|Open the execution>' : '' }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        260,
+        0
+      ],
+      "id": "e03fdae4-add5-4895-8965-612e2f8f980f",
+      "name": "Alert in Slack",
+      "notes": "Set your alerts channel ID",
+      "notesInFlow": true
+    }
+  ],
+  "connections": {
+    "When a workflow fails": {
+      "main": [
+        [
+          {
+            "node": "Alert in Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
