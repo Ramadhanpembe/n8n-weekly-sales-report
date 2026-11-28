@@ -96,4 +96,4 @@ Dates are handled in UTC. "This week" is the 7 full days before the run, so on a
 - [n8n-shop-support-agent](https://github.com/Ramadhanpembe/n8n-shop-support-agent): an AI support chat agent for the same shop
 - [invoice-intake](https://github.com/Ramadhanpembe/invoice-intake): reads invoice and receipt PDFs with Claude and turns them into validated JSON
 
-If you want something like this built for your business, get in touch through my [GitHub profile](https://github.com/Ramadhanpembe).
+If you want something like this built for your business, [book a 30-minute call](https://cal.com/ramadhanpembe) or see more at [viniralabs.com](https://viniralabs.com).
