@@ -44,14 +44,30 @@ Zanzibar Sunrise Hotel: $524.50
 
 ## How it's built
 
-```
-Every Monday 8am ─┐
-Run now ──────────┴─ Config ─┬─ Get order lines ─┐
-                             └─ Get customers ───┴─ Join customer details ─ Add line total ─┐
-                                                                                            │
-        ┌───────────────────────────────────────────────────────────────────────────────────┤
-        │                                                                                   │
-  Weekly numbers (Code) ─ Post summary to Slack          This week only ─ Sort by date ─ Keep report columns ─ Make CSV ─ Upload CSV to Slack
+```mermaid
+flowchart TD
+    schedule["Every Monday 8am<br/><i>Schedule Trigger</i>"] --> config
+    manual["Run now<br/><i>Manual Trigger</i>"] --> config
+    config["Config<br/>shop name, Slack channel, alert level"] --> orders["Get order lines<br/>sales_orders table"]
+    config --> customers["Get customers<br/>sales_customers table"]
+    orders --> join["Join customer details<br/><i>Merge on customer_id</i>"]
+    customers --> join
+    join --> total["Add line total"]
+
+    subgraph summary ["Summary"]
+        numbers["Weekly numbers<br/><i>Code: this week vs last week, alerts</i>"] --> post["Post summary to Slack<br/><i>Block Kit message</i>"]
+    end
+
+    subgraph csv ["CSV export"]
+        week["This week only<br/><i>Filter</i>"] --> sort["Sort by date"] --> cols["Keep report columns"] --> file["Make CSV"] --> upload["Upload CSV to Slack"]
+    end
+
+    total --> numbers
+    total --> week
+
+    subgraph errwf ["Report failures to Slack (separate error workflow)"]
+        trigger["When a workflow fails<br/><i>Error Trigger</i>"] --> alert["Alert in Slack<br/>failed node, error, link to the run"]
+    end
 ```
 
 - **Config** holds the shop name, Slack channel ID and alert level, so a client changes settings in one place.
